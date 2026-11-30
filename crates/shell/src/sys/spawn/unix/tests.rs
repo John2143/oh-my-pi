@@ -836,8 +836,8 @@ fn cancel_kills_a_stopped_grandchild_in_a_session_of_its_own() {
 	// `/bin/<tool>` for execve by consulting the *requesting* process's PATH,
 	// which this shell does not have.
 	let a = sh(&format!(
-		"{} -e '$SIG{{HUP}} = $SIG{{TERM}} = q(IGNORE); use POSIX (); \
-		 POSIX::setsid() > 0 or die; kill(q(STOP), $$); sleep 30' & wait",
+		"{} -e '$SIG{{HUP}} = $SIG{{TERM}} = q(IGNORE); use POSIX (); POSIX::setsid() > 0 or die; \
+		 kill(q(STOP), $$); sleep 30' & wait",
 		perl()
 	));
 	let mut p = s.spawn(spec(&a, &env, NEW)).unwrap();
@@ -1222,7 +1222,8 @@ fn umask_probe_preserves_concurrent_file_creation_mask() {
 		return;
 	}
 
-	assert_eq!(process_umask(), Some(0o077));
+	// The first read probes (forks, off Linux) while the main thread creates
+	// files; every later read is the cached mask.
 	let dir = tempfile::tempdir().unwrap();
 	let done = Arc::new(AtomicBool::new(false));
 	let probing = Arc::clone(&done);
@@ -1230,6 +1231,7 @@ fn umask_probe_preserves_concurrent_file_creation_mask() {
 	let probe_start = Arc::clone(&start);
 	let probe = thread::spawn(move || {
 		probe_start.wait();
+		assert_eq!(process_umask(), Some(0o077));
 		while !probing.load(Ordering::Relaxed) {
 			assert_eq!(process_umask(), Some(0o077));
 		}
@@ -1262,13 +1264,14 @@ fn umask_probe_preserves_concurrent_file_creation_mask() {
 	assert!(wrong_modes.is_empty(), "concurrent files had wrong modes: {wrong_modes:?}");
 
 	// This subprocess runs only this test. Change its own mask after the
-	// reader thread joined, then restore it before checking the result.
+	// reader thread joined, then restore it before checking the result: a
+	// read after the first one must not probe again.
 	// SAFETY: umask cannot fail; neither call affects the parent process.
 	let previous = unsafe { libc::umask(0o027) };
-	let changed = process_umask();
+	let read = process_umask();
 	// SAFETY: restore the mask returned above in this isolated subprocess.
 	unsafe { libc::umask(previous) };
-	assert_eq!(changed, Some(0o027), "the probe returned a cached mask");
+	assert_eq!(read, Some(0o077), "the mask was probed again instead of cached");
 }
 
 #[test]
