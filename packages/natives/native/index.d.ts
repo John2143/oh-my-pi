@@ -348,6 +348,12 @@ export declare class HighlightStream {
   get supported(): boolean
   /** Highlight the next chunk and advance parser state. */
   push(chunk: string): string
+  /**
+   * Highlight a provisional tail without consuming it. The next push still
+   * starts at the last committed line, even if the provisional line opened a
+   * string or comment.
+   */
+  preview(chunk: string): string
 }
 
 /** One accepted or dialed IPC connection. */
@@ -5477,9 +5483,17 @@ export interface VcsCommitOptions {
   indexPath?: string
   /** Fail with `HeadMoved` unless HEAD resolves to this revision. */
   expectedHead?: string
-  /** Skip the `pre-commit` and `commit-msg` hooks (`git commit --no-verify`). */
+  /**
+   * Skip the `pre-commit` and `commit-msg` hooks (`git commit --no-verify`);
+   * with `hookSession`, `prepare-commit-msg` still runs, as under Git.
+   */
   noVerify?: boolean
-  /** Session identity exported only to the commit hooks. */
+  /**
+   * Session identity exported only to the commit hooks. Also makes the
+   * commit behave as `git commit -m` for hooks: `prepare-commit-msg` runs,
+   * hooks get `GIT_EDITOR=:` and the agent markers, the stored message ends
+   * with a newline, and a message left blank by the hooks is refused.
+   */
   hookSession?: VcsCommitHookSession
 }
 
