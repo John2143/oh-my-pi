@@ -1,20 +1,19 @@
 name: Fork sync
 
 # Keeps `john` a rebase of the fork's patches on top of `upstream/main`, gated by
-# the repo's own typecheck and full test suite, then pushes it so the dotfiles
-# flake input (`github:John2143/oh-my-pi/john`) can bump.
+# the repo's own typecheck and full test suite, then pushes it. Runs on manual
+# dispatch only — the dotfiles flake no longer consumes it (`pkgs.omp` does).
 #
-# Scheduled workflows only run from the default branch, which for this fork is
-# `john`, so the workflow lives on `john` next to the patches (fork-patches.md).
+# The workflow lives on `john`, the default branch, next to the patches
+# (fork-patches.md).
 #
 # Runner: the self-hosted `github` VM (label `nixos`). Every step runs inside
 # `nix develop .#default`, which is where bun, cargo, cargo-nextest and the
 # native build dependencies come from. `--no-eval-cache` is deliberate: the VM
-# collects garbage daily at 00:00 EST (05:00 UTC, 17 minutes before the cron
-# below), which deletes the dev shell's derivations while the eval cache still
-# points at them — `nix develop` then dies with "store path ... does not exist"
-# instead of re-instantiating. Re-evaluating costs seconds; the cache costs the
-# whole run.
+# collects garbage daily at 00:00 EST (05:00 UTC), which deletes the dev
+# shell's derivations while the eval cache still points at them — `nix
+# develop` then dies with "store path ... does not exist" instead of
+# re-instantiating. Re-evaluating costs seconds; the cache costs the whole run.
 #
 # `--fallback` on every nix call is deliberate too: the rust-overlay components
 # of the dev shell (`rust-std` for the Windows targets, `rust-docs`) live only
@@ -25,9 +24,6 @@ name: Fork sync
 # dist tarballs instead (~6 min cold, once per GC).
 
 on:
-  schedule:
-    # Daily, 17 minutes after the nix GC above (see the note at the top of env).
-    - cron: "17 5 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -61,7 +57,7 @@ env:
   # browser-tern-dom (notEditable), omp-natives dropping_the_caller_stops_the_walk
   # (60 ms window against a 200 ms sleep), sdk-tool-activation (timed-out
   # activation) — and never on fork code. 8 slots halve the overlap and roughly
-  # double the suite's wall clock, which a daily cron can afford.
+  # double the suite's wall clock, which an occasional run can afford.
   OMP_TEST_CONCURRENCY: "8"
   # nextest's env form of `--test-threads`. Uncapped, the rust chunk saturates
   # every core while the TS chunks run beside it, which is the same oversub-
@@ -119,7 +115,7 @@ jobs:
           TIP="upstream/$UPSTREAM_BRANCH"
 
           # Nothing to advance to: the tree was gated when it was pushed, so a
-          # scheduled run stops and a forced dispatch re-verifies without a rebase.
+          # non-forced run stops and a forced dispatch re-verifies without a rebase.
           stop_or_verify() {
             if [ "${{ inputs.force }}" != "true" ]; then
               echo "changed=no" >> "$GITHUB_OUTPUT"
