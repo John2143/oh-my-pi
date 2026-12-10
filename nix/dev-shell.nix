@@ -37,6 +37,7 @@ pkgs.mkShell (
         git
         imagemagick
         openssh
+        perl
         procps
         ripgrep
         sqlite
