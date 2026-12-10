@@ -8017,6 +8017,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		};
 	}
 
+	dialogBusy(): boolean {
+		return this.#extensionUiController.dialogBusy();
+	}
+
 	showHookSelector(
 		title: string,
 		options: ExtensionUISelectItem[],

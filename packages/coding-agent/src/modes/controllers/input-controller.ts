@@ -461,7 +461,7 @@ export class InputController {
 		if (spans.length > 0) {
 			void this.#duringProtectedPaste(async () => {
 				const sessionId = this.ctx.session.sessionId;
-				const rich = await this.#namePastedSecrets(text, spans);
+				const rich = await this.#namePastedSecrets(text, spans, !this.ctx.dialogBusy());
 				if (this.ctx.session.sessionId !== sessionId) return;
 				if (collapsesPaste(text)) {
 					const lineCount = text.split("\n").length;
@@ -502,7 +502,11 @@ export class InputController {
 		}
 	}
 
-	async #namePastedSecrets(text: string, spans: readonly DetectedSecretSpan[]): Promise<readonly RichTextPart[]> {
+	async #namePastedSecrets(
+		text: string,
+		spans: readonly DetectedSecretSpan[],
+		promptName: boolean,
+	): Promise<readonly RichTextPart[]> {
 		const session = this.ctx.session;
 		const sessionId = session.sessionId;
 		const store = await session.userSecretStore.catch(() => undefined);
@@ -527,23 +531,30 @@ export class InputController {
 						`Reused secret ${numberedChipLabel(lock, info?.ephemeral ? (info.n ?? 1) : existingId)}`,
 					);
 				} else {
-					const progress = total > 1 ? ` (${decided.size + 1}/${total})` : "";
-					const choice = await this.ctx.showHookSelector(
-						`Secret detected (${span.label}, ${span.value.length} chars)${progress}`,
-						[
-							{ label: PASTED_SECRET_SESSION, description: "Hide it from the model until this session ends" },
-							{ label: PASTED_SECRET_SAVE, description: "Store it as @s:<name> for later sessions too" },
-							{ label: PASTED_SECRET_PLAIN, description: "Paste it as ordinary text the model can read" },
-						],
-						{
-							helpText: `${actionKey("tui.select.cancel", this.ctx.keybindings)} to protect for this session`,
-						},
-						{ kind: "user" },
-					);
-					if (session.sessionId !== sessionId) return [];
-					if (choice === PASTED_SECRET_PLAIN) {
-						decided.set(span.value, undefined);
-						continue;
+					// A dialog already in the composer's place (an ask, say) would only queue ours behind
+					// it while `#holdInput` holds every key, deadlocking the client. Such a paste falls
+					// straight through to a session-only secret instead: nothing is inserted
+					// unprotected, and no prompt is left waiting for a place it will never get.
+					let choice: string | undefined = promptName ? undefined : PASTED_SECRET_SESSION;
+					if (promptName) {
+						const progress = total > 1 ? ` (${decided.size + 1}/${total})` : "";
+						choice = await this.ctx.showHookSelector(
+							`Secret detected (${span.label}, ${span.value.length} chars)${progress}`,
+							[
+								{ label: PASTED_SECRET_SESSION, description: "Hide it from the model until this session ends" },
+								{ label: PASTED_SECRET_SAVE, description: "Store it as @s:<name> for later sessions too" },
+								{ label: PASTED_SECRET_PLAIN, description: "Paste it as ordinary text the model can read" },
+							],
+							{
+								helpText: `${actionKey("tui.select.cancel", this.ctx.keybindings)} to protect for this session`,
+							},
+							{ kind: "user" },
+						);
+						if (session.sessionId !== sessionId) return [];
+						if (choice === PASTED_SECRET_PLAIN) {
+							decided.set(span.value, undefined);
+							continue;
+						}
 					}
 					const name =
 						choice === PASTED_SECRET_SAVE
@@ -1051,7 +1062,19 @@ export class InputController {
 				return true;
 			}
 		}
+		// Esc and Ctrl+C stay live while a secret paste settles: a prompt that never reaches the
+		// keys must not be the only way out of a paste that holds them.
+		if (
+			this.#secretPastes > 0 &&
+			event.type === "key" &&
+			event.key.kind === "press" &&
+			(event.key.id === "escape" || event.key.id === "ctrl+c")
+		)
+			return false;
 		const composer = this.ctx.composer;
+		// A dialog already has the keys, so holding them would swallow the answer: the pasted
+		// secret settles underneath it instead of taking the input away from it.
+		if (this.#secretPastes > 0 && this.ctx.dialogBusy()) return false;
 		if (this.#secretPastes > 0 && this.#hookDialogFocused()) return false;
 		if (
 			this.#secretPastes === 0 &&
@@ -3741,7 +3764,7 @@ export class InputController {
 			if (typeof part === "string" || part.type === "md") {
 				const text = typeof part === "string" ? part : part.data;
 				const spans = enabled ? detectPastedSecrets(text) : [];
-				if (spans.length > 0) parts.push(...(await this.#namePastedSecrets(text, spans)));
+				if (spans.length > 0) parts.push(...(await this.#namePastedSecrets(text, spans, !this.ctx.dialogBusy())));
 				else parts.push(part);
 			} else if (part.type === "secret" && part.ephemeral) {
 				const active =

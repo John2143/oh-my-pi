@@ -825,6 +825,11 @@ export class ExtensionUiController {
 		return this.#draftSkipsAsk() ? "skip" : "pending";
 	}
 
+	/** Whether a dialog holds the composer's place or is queued for it; a new dialog would be queued, not shown. */
+	dialogBusy(): boolean {
+		return this.#dialogActive || this.#dialogQueue.length > 0;
+	}
+
 	/** Whether an ask waits above the composer while the keys are away from the composer (it draws faint). */
 	askHoldsKeys(): boolean {
 		return this.#ask() !== undefined && !this.#composerFocused();

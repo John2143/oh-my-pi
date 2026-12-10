@@ -1231,6 +1231,8 @@ export interface InteractiveModeContext {
 	): Promise<void>;
 	setHookWidget(key: string, content: ExtensionWidgetContent, options?: ExtensionWidgetOptions): void;
 	setHookStatus(key: string, text: string | undefined): void;
+	/** Whether a dialog occupies the composer or is queued for it; see `ExtensionUiController.dialogBusy`. */
+	dialogBusy(): boolean;
 	showHookSelector(
 		title: string,
 		options: ExtensionUISelectItem[],
