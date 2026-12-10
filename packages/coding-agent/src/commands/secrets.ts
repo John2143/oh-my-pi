@@ -1,9 +1,12 @@
 import { emitKeypressEvents, type Key } from "node:readline";
 import { Args, CliUsageError, Command, Flags } from "@oh-my-pi/pi-utils/cli";
 import { secretsHelp } from "../cli/command-help";
+import { Settings } from "../config/settings";
+import { openSecretStore } from "../secrets/backend";
 import { isUnsafeSecretName } from "../secrets/detect";
 import { normalizeSecretId } from "../secrets/id";
-import { SecretStoreError, UserSecretStore } from "../secrets/store";
+import { cfgSecretsOpenBaoMount } from "../secrets/settings";
+import { type SecretBackend, SecretStoreError } from "../secrets/store";
 
 const USAGE =
 	"Use `omp secrets [list]`, `omp secrets add <name> [--stdin]`, `omp secrets rm <name>`, or `omp secrets rename <old> <new>`. Secret values are never accepted as arguments.";
@@ -93,31 +96,41 @@ export default class Secrets extends Command {
 			}
 		}
 
-		const store = await UserSecretStore.open();
+		const settings = await Settings.init();
+		let store: SecretBackend | undefined;
 		try {
+			// Inside the try: an unreadable AppRole file is as much a storage failure as an
+			// unreachable vault, and both belong in the usage error rather than a stack trace.
+			store = await openSecretStore(settings);
 			if (action === "list") {
-				process.stdout.write(`${store.encrypted ? "storage: OS keychain" : UNENCRYPTED_NOTICE}\n`);
-				for (const row of store.listMeta())
+				const storage =
+					store.kind === "openbao"
+						? `storage: OpenBao (${cfgSecretsOpenBaoMount.get(settings)})`
+						: store.encrypted
+							? "storage: OS keychain"
+							: UNENCRYPTED_NOTICE;
+				process.stdout.write(`${storage}\n`);
+				for (const row of await store.listMeta())
 					process.stdout.write(`${row.id}\t${new Date(row.updatedAt).toISOString()}\n`);
 			} else if (adding) {
-				store.set(id!, value!);
+				await store.set(id!, value!);
 				if (!store.encrypted) process.stderr.write(`Warning: ${UNENCRYPTED_NOTICE}\n`);
 				process.stdout.write(`Saved @s:${id}\n`);
 			} else if (removing) {
-				if (!store.delete(id!)) throw new CliUsageError("Secret not found.");
+				if (!(await store.delete(id!))) throw new CliUsageError("Secret not found.");
 				process.stdout.write(`Removed @s:${id}\n`);
 			} else {
-				if (isUnsafeSecretName(args.newName!, store.get(id!) ?? "")) {
+				if (isUnsafeSecretName(args.newName!, (await store.get(id!)) ?? "")) {
 					throw new CliUsageError("The new name resembles a secret value. Choose a different name.");
 				}
-				store.rename(id!, newId!);
+				await store.rename(id!, newId!);
 				process.stdout.write(`Renamed @s:${id} to @s:${newId}\n`);
 			}
 		} catch (error) {
 			if (error instanceof SecretStoreError) throw new CliUsageError(error.message);
 			throw error;
 		} finally {
-			store.close();
+			store?.close();
 		}
 	}
 }

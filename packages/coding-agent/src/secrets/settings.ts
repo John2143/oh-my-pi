@@ -36,3 +36,56 @@ export const cfgSecretsEnabled = register({
 // Process-wide fallback for requests outside a session; a session's own requests redact per its
 // settings (`withCredentialRedaction` in `sdk.ts`), whichever instance holds the effects.
 effect(cfgSecretsEnabled, mode => configureCredentialRedaction(isSecretsScannerEnabled(mode)));
+
+export const SECRETS_BACKENDS = ["local", "openbao"] as const;
+export type SecretsBackend = (typeof SECRETS_BACKENDS)[number];
+
+export const cfgSecretsBackend = register({
+	id: "secrets.backend",
+	type: "enum",
+	values: SECRETS_BACKENDS,
+	default: "local",
+	ui: {
+		tab: "providers",
+		group: "Privacy",
+		label: "Secret storage",
+		description:
+			"local: agent.db on this machine; openbao: the agents/ KV mount, shared by every client and recorded in its audit log",
+	},
+});
+
+export const cfgSecretsOpenBaoAddress = register({
+	id: "secrets.openbaoAddress",
+	type: "string",
+	default: "https://openbao.ts.2143.me",
+	ui: {
+		tab: "providers",
+		group: "Privacy",
+		label: "OpenBao address",
+		description: "Base URL of the OpenBao server holding the secrets, without a trailing /v1",
+	},
+});
+
+export const cfgSecretsOpenBaoMount = register({
+	id: "secrets.openbaoMount",
+	type: "string",
+	default: "agents",
+	ui: {
+		tab: "providers",
+		group: "Privacy",
+		label: "OpenBao KV mount",
+		description: "KV v2 mount that holds the named secrets, one secret per key under it",
+	},
+});
+
+export const cfgSecretsOpenBaoCredentials = register({
+	id: "secrets.openbaoCredentials",
+	type: "string",
+	default: "~/.config/omp/openbao-approle",
+	ui: {
+		tab: "providers",
+		group: "Privacy",
+		label: "OpenBao AppRole credential file",
+		description: "A file of role_id= and secret_id= lines, readable only by its owner",
+	},
+});

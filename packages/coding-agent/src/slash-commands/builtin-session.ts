@@ -14,7 +14,7 @@ import { nativeRendering } from "@oh-my-pi/pi-tui";
 import { numberedChipLabel } from "../atoms/format";
 import { isUnsafeSecretName } from "../secrets/detect";
 import { normalizeSecretId } from "../secrets/id";
-import { cfgSecretsEnabled, isSecretsPasteEnabled } from "../secrets/settings";
+import { cfgSecretsEnabled, cfgSecretsOpenBaoMount, isSecretsPasteEnabled } from "../secrets/settings";
 import {
 	formatScheduledConfirmation,
 	formatScheduledList,
@@ -313,12 +313,17 @@ async function handleSecretsTui(command: ParsedSlashCommand, runtime: TuiSlashCo
 	try {
 		if (!action || action === "list") {
 			const store = await ctx.session.userSecretStore;
-			const saved = store.listMeta().map(({ id }) => `  @s:${id}`);
+			const saved = (await store.listMeta()).map(({ id }) => `  @s:${id}`);
 			const lock = currentTheme().symbols.symbol("chip.secret");
 			const ephemeral = (ctx.session.obfuscator?.getNamedSecrets() ?? [])
 				.filter(entry => entry.ephemeral && entry.n !== undefined)
 				.map(({ n }) => `  ${numberedChipLabel(lock, n)}`);
-			const source = store.encrypted ? "OS keychain" : "agent.db (OS keychain unavailable)";
+			const source =
+				store.kind === "openbao"
+					? `OpenBao (${cfgSecretsOpenBaoMount.get(ctx.settings)})`
+					: store.encrypted
+						? "OS keychain"
+						: "agent.db (OS keychain unavailable)";
 			const text = [
 				`Storage: ${source}`,
 				"Saved secrets:",
@@ -352,7 +357,7 @@ async function handleSecretsTui(command: ParsedSlashCommand, runtime: TuiSlashCo
 				return;
 			}
 			const store = await ctx.session.userSecretStore;
-			if (!store.delete(id)) {
+			if (!(await store.delete(id))) {
 				ctx.showWarning("Saved secret not found.");
 				return;
 			}
@@ -386,10 +391,10 @@ async function handleSecretsTui(command: ParsedSlashCommand, runtime: TuiSlashCo
 			return;
 		}
 		const store = await ctx.session.userSecretStore;
-		if (store.has(id) && store.get(id) !== value) {
+		if ((await store.has(id)) && (await store.get(id)) !== value) {
 			if (!(await ctx.showHookConfirm("Overwrite secret?", `Replace the saved value for @s:${id}?`))) return;
 		}
-		store.set(id, value);
+		await store.set(id, value);
 		ctx.invalidateSecretsAutocomplete();
 		try {
 			await ctx.session.registerNamedSecret(id, value);

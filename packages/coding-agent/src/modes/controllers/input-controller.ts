@@ -522,7 +522,7 @@ export class InputController {
 			let atom = decided.get(span.value);
 			if (!decided.has(span.value)) {
 				const activeId = session.obfuscator?.findNamedSecretIdByValue(span.value);
-				const existingId = activeId ?? store?.findIdByValue(span.value);
+				const existingId = activeId ?? (store ? await store.findIdByValue(span.value) : undefined);
 				if (existingId) {
 					const info = session.obfuscator?.describeNamedSecret(existingId);
 					if (!info) await session.registerNamedSecret(existingId, span.value);
@@ -575,7 +575,7 @@ export class InputController {
 						this.ctx.showWarning("Saved secret storage is unavailable — using a session-only secret");
 						id = undefined;
 					}
-					if (id && store?.has(id) && store.get(id) !== span.value) {
+					if (id && store && (await store.has(id)) && (await store.get(id)) !== span.value) {
 						const overwrite = await this.ctx.showHookConfirm(
 							"Overwrite secret?",
 							`Secret "@s:${id}" already exists. Replace its stored value?`,
@@ -584,14 +584,14 @@ export class InputController {
 						if (!overwrite) id = undefined;
 					}
 					if (id && store) {
-						store.set(id, span.value);
+						await store.set(id, span.value);
 						await session.registerNamedSecret(id, span.value);
 						this.invalidateSecretsAutocomplete();
 						atom = { type: "secret", id };
 						this.ctx.showStatus(`Saved secret @s:${id}`);
 					} else {
 						let ephemeralId = generateEphemeralSecretId(activeIds);
-						while (store?.has(ephemeralId)) {
+						while (store && (await store.has(ephemeralId))) {
 							activeIds.add(ephemeralId);
 							ephemeralId = generateEphemeralSecretId(activeIds);
 						}

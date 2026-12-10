@@ -26,12 +26,12 @@ test("encrypts exact values and atomically renames a row without replacing its d
 	const store = await UserSecretStore.open(agentDir, { cipher });
 	try {
 		const value = " synthetic-secret-value-1234\n";
-		const meta = store.set("Stripe Key!", value);
+		const meta = await store.set("Stripe Key!", value);
 		const id = "stripe-key";
 		expect(meta.id).toBe(id);
-		expect(store.get(id)).toBe(value);
-		expect(store.findIdByValue(value)).toBe(id);
-		expect(store.findIdByValue(value.trim())).toBeUndefined();
+		expect(await store.get(id)).toBe(value);
+		expect(await store.findIdByValue(value)).toBe(id);
+		expect(await store.findIdByValue(value.trim())).toBeUndefined();
 
 		using db = new Database(getAgentDbPath(agentDir));
 		const row = db.query<{ data: string; salt: string }, [string]>(
@@ -40,28 +40,28 @@ test("encrypts exact values and atomically renames a row without replacing its d
 		const sealed = row.get(id)!;
 		expect(sealed.data).not.toContain(value.trim());
 		expect(sealed.data).not.toBe(Buffer.from(value).toString("base64"));
-		expect(store.set(id, value).createdAt).toBe(meta.createdAt);
+		expect((await store.set(id, value)).createdAt).toBe(meta.createdAt);
 		expect(row.get(id)?.salt).not.toBe(sealed.salt);
 
-		store.set("existing", "keep me");
-		await expect(Promise.resolve().then(() => store.rename(id, "existing"))).rejects.toMatchObject({
+		await store.set("existing", "keep me");
+		await expect(store.rename(id, "existing")).rejects.toMatchObject({
 			code: "exists",
 		});
-		expect(store.get("existing")).toBe("keep me");
-		expect(store.get(id)).toBe(value);
-		expect(store.rename(id, "new-stripe-key")).toBe(true);
-		expect(store.has(id)).toBe(false);
-		expect(store.get("new-stripe-key")).toBe(value);
-		expect(store.delete("new-stripe-key")).toBe(true);
-		expect(store.delete("new-stripe-key")).toBe(false);
-		await expect(Promise.resolve().then(() => store.rename(id, "other"))).rejects.toMatchObject({
+		expect(await store.get("existing")).toBe("keep me");
+		expect(await store.get(id)).toBe(value);
+		expect(await store.rename(id, "new-stripe-key")).toBe(true);
+		expect(await store.has(id)).toBe(false);
+		expect(await store.get("new-stripe-key")).toBe(value);
+		expect(await store.delete("new-stripe-key")).toBe(true);
+		expect(await store.delete("new-stripe-key")).toBe(false);
+		await expect(store.rename(id, "other")).rejects.toMatchObject({
 			code: "not_found",
 		});
-		await expect(Promise.resolve().then(() => store.rename("existing", "Invalid Secret!"))).rejects.toMatchObject({
+		await expect(store.rename("existing", "Invalid Secret!")).rejects.toMatchObject({
 			code: "invalid_id",
 		});
-		await expect(Promise.resolve().then(() => store.set("!!!", value))).rejects.toMatchObject({ code: "invalid_id" });
-		expect(() => store.set("empty", "")).toThrow("A secret value cannot be empty");
+		await expect(store.set("!!!", value)).rejects.toMatchObject({ code: "invalid_id" });
+		await expect(store.set("empty", "")).rejects.toThrow("A secret value cannot be empty");
 	} finally {
 		store.close();
 	}
@@ -71,22 +71,22 @@ test("lists sorted metadata without opening ciphertext and skips corrupt rows on
 	const store = await UserSecretStore.open(agentDir, { cipher });
 	const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 	try {
-		store.set("broken", "unrecoverable");
-		store.set("z", "findable");
-		store.set("a", "another secret");
+		await store.set("broken", "unrecoverable");
+		await store.set("z", "findable");
+		await store.set("a", "another secret");
 		using db = new Database(getAgentDbPath(agentDir));
 		db.run("UPDATE user_secrets SET updated_at = 1");
 		db.run("UPDATE user_secrets SET data = '', updated_at = 2 WHERE id = 'broken'");
 
-		expect(store.listMeta().map(({ id, updatedAt }) => [id, updatedAt])).toEqual([
+		expect((await store.listMeta()).map(({ id, updatedAt }) => [id, updatedAt])).toEqual([
 			["broken", 2],
 			["a", 1],
 			["z", 1],
 		]);
 		expect(warn).not.toHaveBeenCalled();
-		expect(store.get("broken")).toBeUndefined();
+		expect(await store.get("broken")).toBeUndefined();
 		expect(warn).toHaveBeenCalledTimes(1);
-		expect(store.findIdByValue("findable")).toBe("z");
+		expect(await store.findIdByValue("findable")).toBe("z");
 	} finally {
 		store.close();
 	}
@@ -99,14 +99,14 @@ test("falls back to owner-only agent.db when OS keychain is unavailable and keep
 		if (process.platform !== "win32") {
 			expect(fs.statSync(getAgentDbPath(agentDir)).mode & 0o777).toBe(0o600);
 		}
-		store.set("stored", "value across opens");
+		await store.set("stored", "value across opens");
 	} finally {
 		store.close();
 	}
 
 	const reopened = await UserSecretStore.open(agentDir);
 	try {
-		expect(reopened.get("stored")).toBe("value across opens");
+		expect(await reopened.get("stored")).toBe("value across opens");
 	} finally {
 		reopened.close();
 	}
@@ -114,7 +114,7 @@ test("falls back to owner-only agent.db when OS keychain is unavailable and keep
 	const sealed = await UserSecretStore.open(agentDir, { cipher });
 	try {
 		expect(sealed.encrypted).toBe(true);
-		sealed.set("sealed-secret", "encrypted value");
+		await sealed.set("sealed-secret", "encrypted value");
 	} finally {
 		sealed.close();
 	}
@@ -122,15 +122,15 @@ test("falls back to owner-only agent.db when OS keychain is unavailable and keep
 	const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
 	const withoutCipher = await UserSecretStore.open(agentDir);
 	try {
-		expect(withoutCipher.get("stored")).toBe("value across opens");
-		expect(withoutCipher.get("sealed-secret")).toBeUndefined();
+		expect(await withoutCipher.get("stored")).toBe("value across opens");
+		expect(await withoutCipher.get("sealed-secret")).toBeUndefined();
 		expect(warn).toHaveBeenCalledTimes(1);
 	} finally {
 		withoutCipher.close();
 	}
 	const withCipher = await UserSecretStore.open(agentDir, { cipher });
 	try {
-		expect(withCipher.get("sealed-secret")).toBe("encrypted value");
+		expect(await withCipher.get("sealed-secret")).toBe("encrypted value");
 	} finally {
 		withCipher.close();
 	}

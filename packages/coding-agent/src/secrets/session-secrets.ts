@@ -8,12 +8,13 @@ import { buildSecretObfuscator, getSecretPlaceholderKey } from "./index";
 import { SECRET_ID_RE } from "./id";
 import { type NamedSecretEntry, SecretObfuscator } from "./obfuscator";
 import { cfgSecretsEnabled, isSecretsPasteEnabled, isSecretsScannerEnabled } from "./settings";
-import { UserSecretStore } from "./store";
+import { openSecretStore } from "./backend";
+import type { SecretBackend } from "./store";
 
 /** A session's authorized values, independent of all other sessions using the same store. */
 export class SessionSecrets {
 	#obfuscator: SecretObfuscator | undefined;
-	#store: Promise<UserSecretStore> | undefined;
+	#store: Promise<SecretBackend> | undefined;
 	#closed = false;
 	#ephemeralIndex = 0;
 	#pending = Promise.resolve();
@@ -33,10 +34,10 @@ export class SessionSecrets {
 		return this.#obfuscator;
 	}
 
-	/** Open the local vault on demand, sharing its connection across this session's UI and prompt paths. */
-	get store(): Promise<UserSecretStore> {
+	/** Open the configured store on demand, sharing it across this session's UI and prompt paths. */
+	get store(): Promise<SecretBackend> {
 		if (this.#closed) throw new Error("This session is closed");
-		return (this.#store ??= UserSecretStore.open(this.agentDir).catch(error => {
+		return (this.#store ??= openSecretStore(this.settings, this.agentDir).catch(error => {
 			this.#store = undefined;
 			throw error;
 		}));
@@ -71,7 +72,7 @@ export class SessionSecrets {
 				try {
 					const store = await this.store;
 					for (const id of ids) {
-						const value = store.get(id);
+						const value = await store.get(id);
 						if (value !== undefined) named.set(id, { id, value, ephemeral: false });
 					}
 				} catch {
@@ -154,7 +155,7 @@ export class SessionSecrets {
 		return this.#serialize(async () => {
 			const existing = this.atom(id);
 			if (existing) return existing;
-			const value = (await this.store).get(id);
+			const value = await (await this.store).get(id);
 			if (value === undefined) return undefined;
 			await this.#register(id, value, false);
 			return this.atom(id);
