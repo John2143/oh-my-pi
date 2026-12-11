@@ -426,6 +426,8 @@ export interface ToolSession {
 	getSessionAgents?: () => readonly AgentDefinition[];
 	/** Explicit grants passed into the child registry, never into its task prompt. */
 	getNamedSecrets?: () => readonly NamedSecretEntry[];
+	/** Register an ephemeral session-only secret (reusing an active one for the same value) and return its placeholder. */
+	registerEphemeralSecret?: (value: string) => Promise<string | undefined>;
 	/** Parent's placeholder key location, when separate from the installation default. */
 	secretKeyDir?: string;
 	/**

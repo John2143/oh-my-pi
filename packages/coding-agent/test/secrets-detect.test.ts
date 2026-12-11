@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { detectPastedSecrets, isUnsafeSecretName } from "../src/secrets/detect";
+import { detectPastedSecrets, detectTextSecrets, isUnsafeSecretName } from "../src/secrets/detect";
 
 const stripeKey = ["sk", "test", "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234"].join("_");
 const highEntropy = "aB9$kL2mN8pQ4rT7vW1xZ3";
@@ -125,4 +125,38 @@ test("rejects values repasted as names, even after normalization", () => {
 	expect(isUnsafeSecretName("my secret token!", "prefix_MY_SECRETTOKEN_suffix")).toBe(true);
 	expect(isUnsafeSecretName("service-SUPER_SECRET_PW-2026", "supersecretpw")).toBe(true);
 	expect(isUnsafeSecretName("database-password", "supersecretpw")).toBe(false);
+});
+
+test("detectTextSecrets finds structured and inline high-entropy tokens while keeping wrappers and non-secrets", () => {
+	const vaultToken = ["s", "k9Lm2Np4Qr6St8Uv0Wx2Yz4A"].join(".");
+	const hvsToken = ["hvs", "CAESIJk9Lm2Np4Qr6St8Uv0Wx2Yz4A"].join(".");
+	const text = [
+		`token  ${vaultToken}.`,
+		`{"token":"${hvsToken}","stripe":"${stripeKey}"}`,
+		`--vault-token=${highEntropy}`,
+	].join("\n");
+	expect(detectTextSecrets(text).map(({ kind, value }) => [kind, value])).toEqual([
+		["high-entropy", vaultToken],
+		["pattern", hvsToken],
+		["pattern", stripeKey],
+		["high-entropy", highEntropy],
+	]);
+});
+
+test("detectTextSecrets ignores paths, nix store names, URLs, UUIDs, digests, git ranges, timestamps, and placeholders", () => {
+	const safeLine = [
+		"/nix/store/g7k2m9p4x1v8n3q6r5w0y2z4b7c9d1f3-oh-my-pi-19.4.9/bin/omp",
+		"g7k2m9p4x1v8n3q6r5w0y2z4b7c9d1f3-oh-my-pi-19.4.9",
+		"https://example.com/foo/bar",
+		"de305d54-75b4-431b-adb2-eb6b9e546014",
+		"b171dfad5291605864ea5ab6d0fd85e226b0bc3b",
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"43887f821e..f77c72061a",
+		"2026-12-09T18:47:35.914+05:30",
+		"$$SECRET1_UCJ4FX2TWKQ6490:M$$",
+		"$MY_LONG_VAR_2_NAME_HERE_123",
+		"camelCaseLongIdentifierName",
+	].join(" ");
+	expect(detectTextSecrets(safeLine)).toEqual([]);
 });

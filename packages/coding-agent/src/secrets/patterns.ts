@@ -88,6 +88,11 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
 	{ name: "HuggingFaceToken", source: `${B}hf_[A-Za-z0-9]{30,}${E}`, literalPrefixes: ["hf_"] },
 	{ name: "SendGridKey", source: `${B}SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}${E}`, literalPrefixes: ["SG."] },
 	{
+		name: "VaultToken",
+		source: `${B}hv[sbr]\\.[A-Za-z0-9_-]{24,}${E}`,
+		literalPrefixes: ["hvs.", "hvb.", "hvr."],
+	},
+	{
 		name: "JWT",
 		source: `${B}eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}${E}`,
 		literalPrefixes: ["eyJ"],
