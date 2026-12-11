@@ -5,7 +5,7 @@ import { readSkillPromptDetails, SKILL_PROMPT_MESSAGE_TYPE } from "../session/me
 import type { Settings } from "../config/settings";
 import type { SessionEntry } from "../session/session-entries";
 import { buildSecretObfuscator, getSecretPlaceholderKey } from "./index";
-import { SECRET_ID_RE } from "./id";
+import { generateEphemeralSecretId, SECRET_ID_RE } from "./id";
 import { type NamedSecretEntry, SecretObfuscator } from "./obfuscator";
 import { cfgSecretsEnabled, isSecretsPasteEnabled, isSecretsScannerEnabled } from "./settings";
 import { openSecretStore } from "./backend";
@@ -116,6 +116,26 @@ export class SessionSecrets {
 		options?: { ephemeral?: boolean },
 	): Promise<{ id: string; n?: number; placeholder: string }> {
 		return this.#serialize(() => this.#register(id, value, options?.ephemeral === true));
+	}
+
+	/**
+	 * Register an ephemeral session-only secret (or reuse an already-active registration for the same value)
+	 * without consulting external stores. Returns `undefined` when secret protection is disabled.
+	 */
+	registerEphemeral(value: string): Promise<string | undefined> {
+		return this.#serialize(async () => {
+			if (!this.enabled || value.length === 0) return undefined;
+			const existingId = this.#obfuscator?.findNamedSecretIdByValue(value);
+			if (existingId !== undefined) {
+				const existingPlaceholder = this.#obfuscator?.placeholderForNamedSecret(existingId);
+				if (existingPlaceholder !== undefined && this.#obfuscator?.obfuscates()) return existingPlaceholder;
+				const info = this.#obfuscator?.describeNamedSecret(existingId);
+				return (await this.#register(existingId, value, info?.ephemeral ?? true)).placeholder;
+			}
+			const activeIds = new Set(this.#obfuscator?.getNamedSecrets().map(entry => entry.id));
+			const ephemeralId = generateEphemeralSecretId(activeIds);
+			return (await this.#register(ephemeralId, value, true)).placeholder;
+		});
 	}
 
 	async #register(

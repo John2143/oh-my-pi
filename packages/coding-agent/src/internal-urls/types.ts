@@ -380,6 +380,11 @@ export interface ResolveContext {
 	 */
 	session?: ToolSession;
 	/**
+	 * Register an ephemeral session-only secret discovered during resolution (e.g. `tmux://` pane capture)
+	 * and return its reversible placeholder. Defaults to `session.registerEphemeralSecret` when present.
+	 */
+	registerEphemeralSecret?: (value: string) => Promise<string | undefined>;
+	/**
 	 * When set, handlers that would otherwise materialize an expensive directory
 	 * listing instead return the directory shape (`isDirectory: true`) with empty
 	 * content. Filesystem consumers list through `readDirectory` when needed.

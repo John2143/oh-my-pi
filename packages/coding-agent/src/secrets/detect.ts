@@ -24,6 +24,15 @@ const PLACEHOLDER_RE = /^\$\$[\s\S]*\$\$$/;
 const ENV_REFERENCE_RE = /^\$(?:[a-z_]\w*|\{[a-z_]\w*\})$/i;
 const DUMMY_VALUE_RE = /^(?:change[-_ ]?me|your[-_ ](?:api[-_ ]?key|token|password)|replace[-_ ]?me|<[^>]*>|(.)\1*)$/iu;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+const GIT_RANGE_RE = /^[0-9a-f]{7,64}\.{2,3}[0-9a-f]{7,64}$/i;
+const PREFIXED_HEX_DIGEST_RE = /^(?:md5|sha1|sha256|sha384|sha512):[0-9a-f]{32,128}$/i;
+/** Bare Nix store entry (`<32 nix-base32 chars>-<name>`), e.g. from `ls /nix/store`. */
+const NIX_STORE_NAME_RE = /^[0-9a-df-np-sv-z]{32}-[a-zA-Z][a-zA-Z0-9._+-]*$/;
+/** Structural delimiters split off when scanning multi-token text (keeps URLs, paths, `$$...$$`, and base64 `=` intact). */
+const INLINE_TOKEN_RE = /[^\s"'`()[\]{}<>,;]+/g;
+/** Leading `key=` or `--flag=` peeled before evaluating the value as a high-entropy token. */
+const ASSIGNMENT_PREFIX_RE = /^(?:--?[a-zA-Z][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)=(?=[^=])/;
 const NON_SECRET_TOKEN_RE = /^(?:@s:|[a-z][a-z0-9+.-]*:\/\/|\.{1,2}\/|~\/|[a-z]:[\\/]|[a-z_]\w*=(?=[^=]))/i;
 const EMAIL_RE = /^[^@]+@[^@]+\.[^@]+$/;
 const PATH_SEGMENTS_RE = /[^/\\]+[/\\][^/\\]+/;
@@ -43,8 +52,8 @@ const PRIORITY = { pattern: 0, "url-password": 1, "env-assignment": 2, "high-ent
 // Generated credentials are printable ASCII; this also rejects whitespace and unspaced non-Latin prose.
 const TOKEN_CHARS_RE = /^[\x21-\x7e]+$/;
 
-/** Find likely secrets in pasted text, without consulting the environment or mutating any store. */
-export function detectPastedSecrets(text: string): DetectedSecretSpan[] {
+/** Find structured credential spans (vendor patterns, URL passwords, secret env assignments). */
+function detectStructuredSecrets(text: string): DetectedSecretSpan[] {
 	const spans: DetectedSecretSpan[] = [];
 	for (const { name, regex, suggestedName } of PATTERNS) {
 		for (const match of text.matchAll(regex)) {
@@ -61,7 +70,7 @@ export function detectPastedSecrets(text: string): DetectedSecretSpan[] {
 	}
 	for (const match of text.matchAll(URL_PASSWORD_RE)) {
 		const value = match[1];
-		if (value.length < 8) continue;
+		if (value.length < 8 || PLACEHOLDER_RE.test(value)) continue;
 		const [start, end] = match.indices![1]!;
 		const scheme = match[0].slice(0, match[0].indexOf(":"));
 		spans.push({
@@ -89,6 +98,12 @@ export function detectPastedSecrets(text: string): DetectedSecretSpan[] {
 			suggestedName: normalizeSecretId(key),
 		});
 	}
+	return spans;
+}
+
+/** Find likely secrets in pasted text, without consulting the environment or mutating any store. */
+export function detectPastedSecrets(text: string): DetectedSecretSpan[] {
+	const spans = detectStructuredSecrets(text);
 	if (spans.length > 1) return deduplicateSpans(spans);
 	if (spans.length === 0) {
 		const token = detectHighEntropyToken(text);
@@ -97,16 +112,55 @@ export function detectPastedSecrets(text: string): DetectedSecretSpan[] {
 	return spans;
 }
 
+/**
+ * Find likely secrets in arbitrary multi-token text (such as captured terminal output).
+ * Runs structured credential patterns plus a per-token high-entropy scan over whitespace-
+ * and delimiter-separated tokens, letting structured matches win overlaps.
+ */
+export function detectTextSecrets(text: string): DetectedSecretSpan[] {
+	const spans = detectStructuredSecrets(text);
+	for (const match of text.matchAll(INLINE_TOKEN_RE)) {
+		let start = match.index;
+		let end = start + match[0].length;
+		let candidate = match[0];
+		if (!PLACEHOLDER_RE.test(candidate)) {
+			while (candidate.startsWith(":")) {
+				start++;
+				candidate = candidate.slice(1);
+			}
+			while (candidate.endsWith(".") || candidate.endsWith(":")) {
+				end--;
+				candidate = candidate.slice(0, -1);
+			}
+		}
+		if (candidate.length < 20) continue;
+		const prefix = ASSIGNMENT_PREFIX_RE.exec(candidate);
+		if (prefix) {
+			start += prefix[0].length;
+			candidate = candidate.slice(prefix[0].length);
+			if (candidate.length < 20) continue;
+		}
+		const token = detectHighEntropyToken(candidate);
+		if (token) spans.push({ ...token, start, end });
+	}
+	return spans.length > 1 ? deduplicateSpans(spans) : spans;
+}
+
 function detectHighEntropyToken(text: string): DetectedSecretSpan | undefined {
 	const value = text.trim();
 	const length = value.length;
 	if (length < 20 || length > 512 || !TOKEN_CHARS_RE.test(value)) return;
 	if (
 		PLACEHOLDER_RE.test(value) ||
+		ENV_REFERENCE_RE.test(value) ||
 		NON_SECRET_TOKEN_RE.test(value) ||
 		EMAIL_RE.test(value) ||
 		PATH_SEGMENTS_RE.test(value) ||
 		UUID_RE.test(value) ||
+		ISO_TIMESTAMP_RE.test(value) ||
+		GIT_RANGE_RE.test(value) ||
+		PREFIXED_HEX_DIGEST_RE.test(value) ||
+		NIX_STORE_NAME_RE.test(value) ||
 		isHexDigest(value) ||
 		// An `@` file mention is as readable as the name it mentions.
 		isReadableName(value.startsWith("@") ? value.slice(1) : value)
@@ -158,10 +212,19 @@ function isReadableName(value: string): boolean {
 	let worded = false;
 	for (const segment of stem.split(NAME_SEPARATOR_RE)) {
 		if (segment === "") continue;
-		if (!NAME_SEGMENT_RE.test(segment)) return false;
+		if (!NAME_SEGMENT_RE.test(segment) || hasRandomCasePattern(segment)) return false;
 		worded ||= NAME_WORD_RE.test(segment);
 	}
 	return worded;
+}
+
+/** Random letters-only tokens (e.g. digitless Vault `s.<24 base62>`) have chaotic case flips unlike camelCase. */
+function hasRandomCasePattern(segment: string): boolean {
+	if (!(/[a-z]/.test(segment) && /[A-Z]/.test(segment))) return false;
+	if ((segment.match(/[A-Z]{2,}/g)?.length ?? 0) >= 3) return true;
+	if (/[a-z][A-Z]$/.test(segment)) return true;
+	if ((segment.match(/[A-Z][a-z](?=[A-Z]|$)/g)?.length ?? 0) >= 3) return true;
+	return false;
 }
 
 function deduplicateSpans(spans: DetectedSecretSpan[]): DetectedSecretSpan[] {
