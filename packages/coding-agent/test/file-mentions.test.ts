@@ -96,6 +96,10 @@ describe("generateFileMentionMessages path resolution", () => {
 		expect(extractFileMentions("Read @./s:unknown as a path.")).toEqual(["./s:unknown"]);
 	});
 
+	test("excludes agent-definition mentions from @file expansion", () => {
+		expect(extractFileMentions("use @agent:oracle and @Agent:x with @real.txt")).toEqual(["real.txt"]);
+	});
+
 	test("resolves quoted paths containing spaces", async () => {
 		const cwd = await createTempDir();
 		await fs.mkdir(path.join(cwd, "My Folder"), { recursive: true });

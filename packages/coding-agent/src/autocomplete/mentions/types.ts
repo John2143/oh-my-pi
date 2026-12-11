@@ -13,16 +13,18 @@ import type { ModelMentionModifier } from "../../session/model-mention-syntax";
 import type { AutocompleteItem } from "../autocomplete";
 
 /** Built-in mention categories, with Files first by default. `vcs` holds repository refs and GitHub items alike. */
-export type MentionCategoryId = "files" | "models" | "chat" | "vcs" | "mcp" | "ssh" | "secrets";
+export type MentionCategoryId = "files" | "models" | "chat" | "agents" | "vcs" | "mcp" | "ssh" | "tmux" | "secrets";
 
 /** Canonical display order: Files always lead unless another scope is locked or clearly wins. */
 export const MENTION_CATEGORY_ORDER: readonly MentionCategoryId[] = [
 	"files",
 	"models",
 	"chat",
+	"agents",
 	"vcs",
 	"mcp",
 	"ssh",
+	"tmux",
 	"secrets",
 ];
 
@@ -43,7 +45,7 @@ export const MATCH_TIER = {
 export type MatchTier = (typeof MATCH_TIER)[keyof typeof MATCH_TIER];
 
 /** A scope of the palette's scope bar: one category the user can lock a mention to. */
-export type MentionScopeId = "files" | "models" | "chat" | "git" | "mcp" | "ssh" | "secrets";
+export type MentionScopeId = "files" | "models" | "chat" | "agents" | "git" | "mcp" | "ssh" | "tmux" | "secrets";
 
 /**
  * What a Git mention narrows to: one kind of repository ref, one kind of GitHub item, or `github`
