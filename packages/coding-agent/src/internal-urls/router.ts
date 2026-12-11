@@ -36,6 +36,7 @@ import { SecurityProtocolHandler } from "./security-protocol";
 import { SessionProtocolHandler } from "./session-protocol";
 import { SkillProtocolHandler } from "./skill-protocol";
 import { SshProtocolHandler } from "./ssh-protocol";
+import { TmuxProtocolHandler } from "./tmux-protocol";
 import type {
 	InternalResource,
 	InternalUrl,
@@ -117,6 +118,7 @@ export class InternalUrlRouter {
 		this.register(new ProcProtocolHandler());
 		this.register(new CfgProtocolHandler());
 		this.register(new SshProtocolHandler());
+		this.register(new TmuxProtocolHandler());
 		// Reserved OMP-owned security-analysis namespace; vendor adapters normalize into its store.
 		this.register(new SecurityProtocolHandler());
 		this.register(new VaultProtocolHandler());
