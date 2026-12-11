@@ -43,7 +43,7 @@ test("lists only saved IDs and refreshes the secret scope after a rename", async
 		const forced = await provider.getForceFileSuggestions([typed], 0, typed.length);
 		expect(forced?.items.map(item => item.value)).toEqual(["@s:demo-key"]);
 
-		store.rename("demo-key", "renamed-key");
+		await store.rename("demo-key", "renamed-key");
 		provider.invalidateSecrets();
 		expect(provider.trySyncMentionCompletion([scope], 0, scope.length)?.items).toEqual([]);
 		const after = await list();
