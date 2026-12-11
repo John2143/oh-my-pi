@@ -178,6 +178,27 @@ jobs:
           echo "changed=yes" >> "$GITHUB_OUTPUT"
           git --no-pager log --oneline "$GREEN"..HEAD
 
+      - name: Refresh the nix dependency lock
+        # `nix/bun.nix` is what the Nix package fetches at build time, and bun2nix
+        # generates it from `bun.lock`. A rebase that moves `bun.lock` leaves it
+        # behind, and the package then reaches for the registry inside a build,
+        # where the sandbox has no network — it fails with DNS errors instead of
+        # building. Regenerating here keeps the pushed branch buildable; the
+        # `bun-lock` check in nix.yml verifies the result is what bun2nix emits.
+        if: steps.rebase.outputs.changed == 'yes'
+        shell: bash
+        run: |
+          set -euo pipefail
+          nix develop --fallback --no-eval-cache .#default -c bun2nix -l bun.lock -c ../ -o nix/bun.nix
+          # The `bun-lock` check appends the trailing newline bun2nix omits
+          # before diffing, so match it here or the check fails on the diff.
+          if [ -n "$(tail -c 1 nix/bun.nix)" ]; then printf '\n' >> nix/bun.nix; fi
+          if ! git diff --quiet -- nix/bun.nix; then
+            git add nix/bun.nix
+            git commit -q -m "nix: regenerate bun.nix"
+            echo "Regenerated nix/bun.nix from bun.lock."
+          fi
+
       - name: Cache bun installs
         if: steps.rebase.outputs.changed == 'yes'
         uses: actions/cache@v6
