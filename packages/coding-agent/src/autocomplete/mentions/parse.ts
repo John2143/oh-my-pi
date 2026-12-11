@@ -19,9 +19,11 @@ export interface MentionNamespaceRule {
 export const MENTION_NAMESPACES = {
 	m: { category: "models" },
 	chat: { category: "chat" },
+	agent: { category: "agents" },
 	git: { category: "vcs" },
 	mcp: { category: "mcp" },
 	ssh: { category: "ssh" },
+	tmux: { category: "tmux" },
 	s: { category: "secrets" },
 } as const satisfies Readonly<Record<string, MentionNamespaceRule>>;
 

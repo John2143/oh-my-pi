@@ -10,12 +10,14 @@ import { subsequenceMatch } from "../tokens";
 import { arbitrateMentions, type ArbitratedMentions } from "./arbiter";
 import { parseMentionQuery } from "./parse";
 import { ChatMentionSource } from "./sources/chat";
+import { AgentDefsMentionSource } from "./sources/agent-defs";
 import { FilesMentionSource } from "./sources/files";
 import { GitMentionSource } from "./sources/git";
 import { McpMentionSource } from "./sources/mcp";
 import { ModelsMentionSource, type ModelsMentionHost } from "./sources/models";
 import { SecretsMentionSource, type SecretsMentionHost } from "./sources/secrets";
 import { SshMentionSource } from "./sources/ssh";
+import { TmuxMentionSource } from "./sources/tmux";
 import { GitRefsMentionPart } from "./sources/vcs";
 import {
 	bestMatchTier,
@@ -101,9 +103,11 @@ export class UnifiedMentionEngine {
 		}
 		sources.push(
 			chatSource,
+			new AgentDefsMentionSource({ getCwd: options.getBasePath }),
 			gitSource,
 			new McpMentionSource(),
 			new SshMentionSource({ getCwd: options.getBasePath }),
+			new TmuxMentionSource({}),
 		);
 		if (options.secrets) {
 			this.#secretsSource = new SecretsMentionSource(options.secrets);

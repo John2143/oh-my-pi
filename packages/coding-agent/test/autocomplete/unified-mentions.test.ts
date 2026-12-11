@@ -11,12 +11,14 @@ import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import type { TspPickerProps } from "@oh-my-pi/pi-wire";
 import {
+	AgentDefsMentionSource,
 	arbitrateMentions,
 	ChatMentionSource,
 	FilesMentionSource,
 	MATCH_TIER,
 	McpMentionSource,
 	SshMentionSource,
+	TmuxMentionSource,
 	type MatchTier,
 	type MentionItem,
 	type MentionQuery,
@@ -24,6 +26,7 @@ import {
 	type MentionSourceMeta,
 	type MentionSourceResult,
 	parseMentionQuery,
+	type TmuxPane,
 	UnifiedMentionEngine,
 } from "../../src/autocomplete/mentions";
 import { type MentionMesh, PeerMentions } from "../../src/autocomplete/mentions/sources/agents";
@@ -35,6 +38,7 @@ import { KeybindingsManager } from "../../src/config/keybindings/keybindings";
 import type { MeshPeer } from "../../src/irc/mesh-protocol";
 import * as sessionIndex from "../../src/session/session-index";
 import * as sessionPaths from "../../src/session/session-paths";
+import type { AgentDefinition } from "../../src/task/types";
 import * as githubCache from "../../src/tools/github-cache";
 import { Composer } from "../../src/ui/composer/composer";
 import { key, sendKey } from "../ui/composer/harness";
@@ -166,6 +170,7 @@ describe("parseMentionQuery", () => {
 		["see #3164", { trigger: "#", prefix: "#3164", query: "3164", syntaxLock: "vcs", subKind: "github" }],
 		["see pr #42", { trigger: "#", prefix: "pr #42", query: "42", syntaxLock: "vcs", subKind: "pr" }],
 		["@chat:auth", { syntaxLock: "chat", query: "auth" }],
+		["@agent:ora", { syntaxLock: "agents", query: "ora" }],
 		["@m:opus:high", { syntaxLock: "models", query: "opus", modelSuffix: { typed: "high", literal: "opus:high" } }],
 		["@git:main", { syntaxLock: "vcs", query: "main" }],
 		["@git:branch:feat/x", { syntaxLock: "vcs", subKind: "branch", query: "feat/x" }],
@@ -175,6 +180,7 @@ describe("parseMentionQuery", () => {
 		["@#99", { syntaxLock: "vcs", subKind: "github", query: "99" }],
 		["@mcp:notes", { syntaxLock: "mcp", query: "notes" }],
 		["@ssh:prod", { syntaxLock: "ssh", query: "prod" }],
+		["@tmux:mon", { syntaxLock: "tmux", query: "mon" }],
 		["@s:", { syntaxLock: "secrets", query: "" }],
 		["see (@S:Demo", { prefix: "@S:Demo", syntaxLock: "secrets", query: "Demo" }],
 		['@"folder @s:demo', { syntaxLock: "files", query: "folder @s:demo" }],
@@ -434,6 +440,78 @@ describe("McpMentionSource & SshMentionSource", () => {
 		expect(inserts(loaded)).toEqual(["ssh://prod-db/", "ssh://staging/"]);
 		expect(loaded!.items[0]!.description).toBe("deploy@10.0.0.5");
 		expect(source.querySync(ask("@stag")).items.map(i => i.label)).toEqual(["staging"]);
+	});
+});
+
+describe("AgentDefsMentionSource & TmuxMentionSource", () => {
+	const agent = (name: string, source: AgentDefinition["source"] = "bundled"): AgentDefinition => ({
+		name,
+		description: `${name} agent`,
+		systemPrompt: "",
+		source,
+	});
+
+	const agentSource = (loadAgents: (cwd: string) => Promise<AgentDefinition[]>) =>
+		new AgentDefsMentionSource({ getCwd: () => "/repo", loadAgents });
+
+	it("lists agent definitions and ranks an exact name first", async () => {
+		const source = agentSource(async () => [agent("oracle"), agent("orchestrator"), agent("scout", "user")]);
+		const loaded = (await source.queryAsync(ask("@agent:"), signal(), () => {}))!;
+		expect(inserts(loaded)).toEqual(["@agent:oracle", "@agent:orchestrator", "@agent:scout"]);
+		expect(loaded.items[0]!.nativeDetail).toBe("bundled");
+
+		const exact = source.querySync(ask("@agent:oracle"));
+		expect(exact.items[0]!.tier).toBe(MATCH_TIER.Exact);
+		expect(exact.items[0]!.insertText).toBe("@agent:oracle");
+
+		const prefix = source.querySync(ask("@agent:or"));
+		expect(prefix.items.map(item => [item.label, item.tier])).toEqual([
+			["oracle", MATCH_TIER.Strong],
+			["orchestrator", MATCH_TIER.Strong],
+		]);
+	});
+
+	it("hides the scope when an unlocked `@` finds no definitions", async () => {
+		const source = agentSource(async () => []);
+		const result = (await source.queryAsync(ask("@"), signal(), () => {}))!;
+		expect(result.available).toBe(false);
+		expect(result.items).toEqual([]);
+	});
+
+	const panes: TmuxPane[] = [
+		{ session: "0", window: 0, pane: 0, paneId: "%1", command: "zsh", cwd: "/home/john", title: "office" },
+		{ session: "0", window: 1, pane: 0, paneId: "%2", command: "bun", cwd: "/repo", title: "π build" },
+		{ session: "my sess", window: 2, pane: 1, paneId: "%3", command: "vim", cwd: "/tmp", title: "notes" },
+	];
+
+	it("lists panes other than the caller's and inserts a tmux:// URL", async () => {
+		const source = new TmuxMentionSource({
+			inTmux: () => true,
+			ownPaneId: () => "%1",
+			listPanes: async () => panes,
+		});
+		const loaded = (await source.queryAsync(ask("@tmux:"), signal(), () => {}))!;
+		expect(loaded.items.map(item => item.label)).toEqual(["0:1.0", "my sess:2.1"]);
+		const other = loaded.items.find(item => item.label === "my sess:2.1")!;
+		expect(other.insertText).toBe("tmux://my%20sess/2.1");
+	});
+
+	it("disappears outside tmux without listing panes", async () => {
+		let listed = 0;
+		const source = new TmuxMentionSource({
+			inTmux: () => false,
+			ownPaneId: () => "%1",
+			listPanes: async () => {
+				listed++;
+				return panes;
+			},
+		});
+		const own = source.querySync(ask("@tmux:"));
+		expect(own.available).toBe(false);
+		expect(own.items).toEqual([]);
+		const asyncOwn = await source.queryAsync(ask("@tmux:"), signal(), () => {});
+		expect(asyncOwn?.items ?? []).toEqual([]);
+		expect(listed).toBe(0);
 	});
 });
 
