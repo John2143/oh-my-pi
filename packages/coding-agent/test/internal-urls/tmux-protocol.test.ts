@@ -129,6 +129,33 @@ describe("TmuxProtocolHandler", () => {
 		await expect(reading).rejects.toThrow(usage);
 	});
 
+	it("reads a -N suffix as the last N lines, with or without a line page", async () => {
+		const fake = fakeTmux();
+		const handler = new TmuxProtocolHandler({ run: fake.run, inTmux: () => true });
+		const paged = await handler.resolve(parseInternalUrl("tmux://0/1.0-15"), pageContext({ kind: "none" }, 1000));
+		expectCapture(fake.calls, "35", "49");
+		expect(paged.content.split("\n")).toHaveLength(15);
+		const plain = await handler.resolve(parseInternalUrl("tmux://0/1.0-15"));
+		expectCapture(fake.calls, "35", "49");
+		expect(plain.content.split("\n")).toHaveLength(15);
+	});
+
+	it("continues a -N read cut by maxLines at the bare pane URL", async () => {
+		const fake = fakeTmux();
+		const handler = new TmuxProtocolHandler({ run: fake.run, inTmux: () => true });
+		const resource = await handler.resolve(parseInternalUrl("tmux://0/1.0-100"), pageContext({ kind: "none" }, 10));
+		expect(resource.notes).toContain("Continue at tmux://0/1.0:461- (550 lines).");
+	});
+
+	it("refuses a -N suffix combined with a selector, and -0", async () => {
+		const fake = fakeTmux();
+		const handler = new TmuxProtocolHandler({ run: fake.run, inTmux: () => true });
+		const both = handler.resolve(parseInternalUrl("tmux://0/1.0-15"), pageContext({ kind: "tail", count: 5 }, 100));
+		await expect(both).rejects.toThrow("drop either it or the :selector");
+		await expect(handler.resolve(parseInternalUrl("tmux://0/1.0-0"))).rejects.toThrow("tmux:// URLs look like");
+		expect(fake.calls).toHaveLength(0);
+	});
+
 	describe("secret redaction", () => {
 		// Synthetic fixtures built in parts so static repo scanners never mistake them for live keys.
 		const fakeVaultToken = ["s", "k9Lm2Np4Qr6St8Uv0Wx2Yz4A"].join(".");
