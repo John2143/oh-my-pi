@@ -39,7 +39,7 @@ const NAMESPACE_DETAILS: Readonly<Record<MentionNamespace, string>> = {
 	chat: "Tag a live peer or a past conversation",
 	agent: "Tag an agent the task tool can spawn",
 	git: "Tag a diff, branch, commit, tag, PR, or issue (or #123)",
-	mcp: "Tag an MCP resource",
+	int: "Tag an MCP resource, or bring in computer use or the browser",
 	ssh: "Tag an SSH host",
 	tmux: "Tag a tmux pane",
 	s: "Tag a saved secret",

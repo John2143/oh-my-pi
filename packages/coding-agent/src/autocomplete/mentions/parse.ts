@@ -21,7 +21,7 @@ export const MENTION_NAMESPACES = {
 	chat: { category: "chat" },
 	agent: { category: "agents" },
 	git: { category: "vcs" },
-	mcp: { category: "mcp" },
+	int: { category: "integrations" },
 	ssh: { category: "ssh" },
 	tmux: { category: "tmux" },
 	s: { category: "secrets" },

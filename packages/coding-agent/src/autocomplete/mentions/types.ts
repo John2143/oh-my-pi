@@ -12,8 +12,20 @@ import type { ModelSpeed } from "../../config/service-tier";
 import type { ModelMentionModifier } from "../../session/model-mention-syntax";
 import type { AutocompleteItem } from "../autocomplete";
 
-/** Built-in mention categories, with Files first by default. `vcs` holds repository refs and GitHub items alike. */
-export type MentionCategoryId = "files" | "models" | "chat" | "agents" | "vcs" | "mcp" | "ssh" | "tmux" | "secrets";
+/**
+ * Built-in mention categories, with Files first by default. `vcs` holds repository refs and GitHub
+ * items alike; `integrations` holds MCP resources and mentionable eval preludes (computer, browser).
+ */
+export type MentionCategoryId =
+	| "files"
+	| "models"
+	| "chat"
+	| "agents"
+	| "vcs"
+	| "integrations"
+	| "ssh"
+	| "tmux"
+	| "secrets";
 
 /** Canonical display order: Files always lead unless another scope is locked or clearly wins. */
 export const MENTION_CATEGORY_ORDER: readonly MentionCategoryId[] = [
@@ -22,7 +34,7 @@ export const MENTION_CATEGORY_ORDER: readonly MentionCategoryId[] = [
 	"chat",
 	"agents",
 	"vcs",
-	"mcp",
+	"integrations",
 	"ssh",
 	"tmux",
 	"secrets",
@@ -45,7 +57,16 @@ export const MATCH_TIER = {
 export type MatchTier = (typeof MATCH_TIER)[keyof typeof MATCH_TIER];
 
 /** A scope of the palette's scope bar: one category the user can lock a mention to. */
-export type MentionScopeId = "files" | "models" | "chat" | "agents" | "git" | "mcp" | "ssh" | "tmux" | "secrets";
+export type MentionScopeId =
+	| "files"
+	| "models"
+	| "chat"
+	| "agents"
+	| "git"
+	| "integrations"
+	| "ssh"
+	| "tmux"
+	| "secrets";
 
 /**
  * What a Git mention narrows to: one kind of repository ref, one kind of GitHub item, or `github`

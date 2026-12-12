@@ -13,7 +13,7 @@ import { ChatMentionSource } from "./sources/chat";
 import { AgentDefsMentionSource } from "./sources/agent-defs";
 import { FilesMentionSource } from "./sources/files";
 import { GitMentionSource } from "./sources/git";
-import { McpMentionSource } from "./sources/mcp";
+import { IntegrationsMentionSource } from "./sources/integrations";
 import { ModelsMentionSource, type ModelsMentionHost } from "./sources/models";
 import { SecretsMentionSource, type SecretsMentionHost } from "./sources/secrets";
 import { SshMentionSource } from "./sources/ssh";
@@ -105,7 +105,7 @@ export class UnifiedMentionEngine {
 			chatSource,
 			new AgentDefsMentionSource({ getCwd: options.getBasePath }),
 			gitSource,
-			new McpMentionSource(),
+			new IntegrationsMentionSource(),
 			new SshMentionSource({ getCwd: options.getBasePath }),
 			new TmuxMentionSource({}),
 		);

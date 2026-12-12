@@ -19,7 +19,7 @@ export const MENTION_STYLES: Readonly<Record<MentionCategoryId, MentionCategoryS
 	chat: { symbol: "mention.session", color: "customMessageLabel" },
 	agents: { symbol: "mention.agent", color: "statusLineSubagents" },
 	vcs: { symbol: "mention.git", color: "statusLineGitClean" },
-	mcp: { symbol: "mention.mcp", color: "syntaxType" },
+	integrations: { symbol: "mention.integration", color: "syntaxType" },
 	ssh: { symbol: "mention.ssh", color: "mdLink" },
 	tmux: { symbol: "mention.tmux", color: "mdLink" },
 	secrets: { symbol: "mention.secret", color: "warning" },
