@@ -17,8 +17,8 @@ import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, truncateHeadBytes } from "../tool
 import tmuxPromptDoc from "../prompts/internal-urls/tmux.md" with { type: "text" };
 import type { InternalResource, InternalUrl, ProtocolHandler, ResolveContext, SchemeSpec } from "./types";
 
-/** `tmux://<session>/<window>.<pane>`, the only path form the scheme accepts. */
-const TARGET_PATH = /^\/(\d+)\.(\d+)$/;
+/** `tmux://<session>/<window>.<pane>`, optionally `-N` for the last N lines (`tmux://0/1.0-15` = `tmux://0/1.0:-15`). */
+const TARGET_PATH = /^\/(\d+)\.(\d+)(?:-([1-9]\d*))?$/;
 
 /** A tmux invocation's exit code and stdout. */
 export interface TmuxRunResult {
@@ -122,6 +122,10 @@ export class TmuxProtocolHandler implements ProtocolHandler {
 			throw new Error("tmux:// URLs look like tmux://<session>/<window>.<pane>, e.g. tmux://0/1.0");
 		const window = Number(match[1]);
 		const pane = Number(match[2]);
+		const tail = match[3] === undefined ? undefined : Number(match[3]);
+		const requested = context?.linePage?.selector ?? { kind: "none" as const };
+		if (tail !== undefined && requested.kind !== "none")
+			throw new Error(`tmux://…-${tail} already selects the last ${tail} lines; drop either it or the :selector`);
 		// `=` makes tmux match the session name exactly instead of by prefix.
 		const target = `=${session}:${window}.${pane}`;
 		const info = await this.#run(["tmux", "display-message", "-p", "-t", target, "#{history_size}\t#{pane_height}"]);
@@ -134,7 +138,7 @@ export class TmuxProtocolHandler implements ProtocolHandler {
 		const total = history + height;
 
 		const options = context?.linePage;
-		const selector = options?.selector ?? { kind: "none" as const };
+		const selector: ParsedSelector = tail === undefined ? requested : { kind: "tail", count: tail };
 		if (selector.kind === "conflicts" || selector.kind === "image")
 			throw new Error("tmux:// supports line selectors only");
 		const maxLines = options?.maxLines ?? DEFAULT_MAX_LINES;
@@ -198,7 +202,9 @@ export class TmuxProtocolHandler implements ProtocolHandler {
 				break;
 			}
 		}
-		const href = url.rawHref ?? url.href;
+		// A continuation selector cannot ride on the `-N` shorthand, so point it at the bare pane URL.
+		const fullHref = url.rawHref ?? url.href;
+		const href = tail === undefined ? fullHref : fullHref.replace(/-\d+$/, "");
 		if (nextLine !== undefined) notes.push(`Continue at ${href}:${nextLine}- (${total} lines).`);
 		if (!rows.length && !notes.length)
 			notes.push(`No complete lines in the requested range (${total} complete lines).`);
