@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { useModeHarness } from "./helpers/tcodingagen19";
 
-const SECRET = "sk-live-0123456789abcdef0123456789abcdef";
+const SECRET = "aB9$kL2mN8pQ4rT7vW1xZ3";
 
 const FORM = `<form><label><input type="radio" name="db" value="sqlite" checked> SQLite</label></form>`;
 
